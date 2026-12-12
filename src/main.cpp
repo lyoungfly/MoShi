@@ -71,6 +71,7 @@ void film(Renderer& engine){
     }
 }
 #include "gallery.hpp"
+#include "music_test.hpp"
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     ULONG_PTR token; GdiplusStartupInput startup;
     GdiplusStartup(&token,&startup,nullptr);
@@ -95,6 +96,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             expect(!legacyPlaying()&&!FindWindowW(mainClass,title),"Stop desktop playback before verifying.");
             verifyDesktop(engine,argv[2]);
         }
+        else if(mode==L"--test-music"){
+            App app(engine);app.init();MusicTest::run(app);
+        }
         else if(mode==L"--test-ui"){
             testSchedule();
             App app(engine);app.init();
@@ -111,7 +115,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         }
         else {App app(engine);rc=app.run(mode==L"--wallpaper");}
     } catch(const std::exception& x) {
-        if(mode==L"--samples"||mode==L"--film"||mode==L"--verify"||mode==L"--test-ui"||mode==L"--covers"||mode==L"--gallery"||mode==L"--tour"){
+        if(mode==L"--samples"||mode==L"--film"||mode==L"--verify"||mode==L"--test-ui"||mode==L"--test-music"||mode==L"--covers"||mode==L"--gallery"||mode==L"--tour"){
             FILE *f=_wfopen(L"diagnostics.txt",L"w");
             if(f){fprintf(f,"%s\n",x.what());fclose(f);}
         }

@@ -9,6 +9,10 @@ inline bool legacyPlaying(){
         while((host=FindWindowExW(nullptr,host,cls,nullptr))){
             HWND old=FindWindowExW(host,nullptr,L"MoShi_Scroll_V1",L"墨时 · 秋思");
             if(old&&IsWindowVisible(old))return true;
+            // The music edition can preview next to 1.3 / 1.4 without
+            // attaching another layer behind the same desktop icons.
+            HWND previous=FindWindowExW(host,nullptr,surfaceClass,L"墨时 · 诗画七景");
+            if(previous&&IsWindowVisible(previous))return true;
         }
     }
     return false;
@@ -156,7 +160,9 @@ struct Desktop {
         }
         return true;
     }
-    void draw(Renderer& eng,Frame f,float t){for(auto& out:displays)eng.draw(out->output,f,t);}
+    void draw(Renderer& eng,Frame f,float t,bool showPoem){
+        for(auto& out:displays)eng.draw(out->output,f,t,showPoem);
+    }
     void stop(){
         HWND parent=shell.parent;
         displays.clear();shell=ShellLayout();
@@ -191,7 +197,7 @@ void verifyDesktop(Renderer& eng,const wstring& path){
     while(GetTickCount64()-first<1500){
         MSG msg;
         while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){TranslateMessage(&msg);DispatchMessageW(&msg);}
-        desktop.draw(eng,cycle(1057),float(frames)/30.f);
+        desktop.draw(eng,cycle(1057),float(frames)/30.f,false);
         ++frames;Sleep(31);
     }
     attached=attached&&desktop.healthy();

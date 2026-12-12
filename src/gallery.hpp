@@ -28,32 +28,56 @@ inline void checkCards(App& app){
         app.r.create(display->output,dims.cx,dims.cy,display->hwnd);
         simulated.displays.push_back(std::move(display));
     }
+    auto click=[&](int x,int y,int expected){
+        auto l=MAKELPARAM(app.pix(x),app.pix(y));
+        expect(app.hit(l)==expected,"Panel hit testing");
+        SendMessageW(app.window,WM_LBUTTONDOWN,MK_LBUTTON,l);
+        SendMessageW(app.window,WM_LBUTTONUP,0,l);
+    };
+    Target sample;
+    app.r.create(sample,previewArea.w,previewArea.h);
+    std::vector<BYTE> plain(sample.w*sample.h*4),pixels(plain.size());
+    auto capture=[&](Frame frame,std::vector<BYTE>& dest){
+        app.r.draw(sample,frame,app.clock,s.inscribed());
+        app.r.copy(sample,dest.data(),sample.w*4);
+    };
+    const auto check=zone[ShowPoem];
     app.act(Dusk);app.act(Pause);
     for(int i=0;i<PaintingCount;i++){
         auto z=cardBox(i);
-        auto l=MAKELPARAM(app.pix(z.cx()),app.pix(z.cy()));
-        expect(app.hit(l)==FirstCard+i,"Card hit testing");
-        SendMessageW(app.window,WM_LBUTTONDOWN,MK_LBUTTON,l);
-        SendMessageW(app.window,WM_LBUTTONUP,0,l);
+        click(z.cx(),z.cy(),FirstCard+i);
         expect(s.painting==i&&app.r.current==i&&s.mode==2&&s.paused,"Manual selection or pause lost");
-        app.r.draw(app.preview,app.light(seconds()),app.clock);
-        expect(app.preview.fitted==i,"Old preview after switch");
-        simulated.draw(app.r,app.light(seconds()),app.clock);
+        expect(!s.inscribed(),"New painting inherited another painting's inscription");
+        auto frame=app.light(seconds());
+        capture(frame,plain);
+        expect(!sample.inscription,"Disabled scene retained old lettering");
+        click(check.x+19,check.cy(),ShowPoem);
+        expect(s.inscribed()&&s.paused&&s.mode==2&&app.dirty,"Checkbox failed while paused");
+        capture(frame,pixels);
+        expect(plain!=pixels,"Missing inscription");
+        app.r.draw(app.preview,frame,app.clock,s.inscribed());
+        expect(app.preview.fitted==i&&app.preview.inscription,"Old preview after switch");
+        simulated.draw(app.r,frame,app.clock,s.inscribed());
         for(auto& display:simulated.displays)
-            expect(display->output.fitted==i,"Stale secondary display");
+            expect(display->output.fitted==i&&display->output.inscription,"Stale secondary display");
+        click(check.cx(),check.cy(),ShowPoem);
+        capture(frame,pixels);
+        expect(!s.inscribed()&&pixels==plain,"Hiding the inscription changed the painting");
+        if(i%2==0)app.key('P');
     }
     simulated.stop();
-    app.key(VK_DOWN);expect(s.painting==Autumn,"Wrap forward");
-    app.key(VK_UP);expect(s.painting==Buckwheat,"Wrap backward");
+    app.key(VK_DOWN);expect(s.painting==Autumn&&s.inscribed(),"Wrap forward");
+    app.key(VK_UP);expect(s.painting==Buckwheat&&s.inscribed(),"Wrap backward");
     app.act(Auto);app.act(Pause);app.key(VK_DOWN);
     expect(s.mode==-1&&!s.paused&&s.painting==Autumn,"Automatic mode lost");
     app.showFull(false);
     app.key(VK_DOWN);app.key('4');
-    app.r.draw(app.wide,app.light(seconds()+2),3.f);
-    expect(app.wide.fitted==Pass&&s.mode==3,"Fullscreen switch failed");
+    expect(!s.inscribed(),"Wrong fullscreen inscription setting");
+    app.key('P');app.tick(seconds());
+    expect(app.wide.fitted==Pass&&app.wide.inscription&&s.mode==3,"Fullscreen switch failed");
     app.closeFull(false);
-    app.r.draw(app.preview,app.light(seconds()+2),3.f);
-    expect(app.preview.fitted==Pass,"Preview retained previous scene after fullscreen");
+    app.r.draw(app.preview,app.light(seconds()+2),3.f,s.inscribed());
+    expect(app.preview.fitted==Pass&&app.preview.inscription,"Preview retained previous scene after fullscreen");
     app.key(VK_UP);app.key('0');
     bool invalid=false;
     try{app.r.choose(PaintingCount);}catch(const std::out_of_range&){invalid=true;}
@@ -88,7 +112,7 @@ inline void renderGallery(Renderer& r,const wstring& dir){
             wstring prefix=dir+L"\\"+std::to_wstring(id)+L"-";
             State s;s.painting=id;s.mode=poems[id].featured;s.minute=fixedTime[s.mode];
             panel.text(g,poems[id].card,{18,y+65,169,56},21,panel.ink,true,panel.serif,StringAlignmentCenter);
-            panel.text(g,poems[id].poet,{18,y+115,169,37},16,panel.muted,false,nullptr,StringAlignmentCenter);
+            panel.text(g,poems[id].credit(),{18,y+115,169,37},16,panel.muted,false,nullptr,StringAlignmentCenter);
             double chooseMS=(seconds()-begin)*1000;
             for(int i=0;i<4;i++){
                 Frame time=cycle(fixedTime[i]);
@@ -96,8 +120,11 @@ inline void renderGallery(Renderer& r,const wstring& dir){
                 save(*shot,prefix+std::to_wstring(i)+L".png");
                 panel.image(g,*shot,{188+i*dx,y,sw,sh},7);
                 if(i==s.mode){
+                    s.showPoem[id]=true;
+                    auto inscribed=r.still(display,time,5.5f,s.inscribed());
+                    save(*inscribed,prefix+L"poem.png");
                     Bitmap window(panelW,panelH,PixelFormat32bppARGB);
-                    {Graphics gfx(&window);panel.paint(gfx,s,1,shot.get());}
+                    {Graphics gfx(&window);panel.paint(gfx,s,1,inscribed.get());}
                     save(window,prefix+L"panel.png");
                 }
                 // Sample identical and different playback instants into a reused

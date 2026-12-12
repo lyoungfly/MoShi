@@ -1,6 +1,6 @@
 #pragma once
 #include "renderer.hpp"
-enum Button { None,Min,Close,Auto,Morning,Noon,Dusk,Night,Pause,Full,Fps,Quiet,Apply,Hide,Quit,FirstCard,LastCard=FirstCard+PaintingCount-1 };
+enum Button { None,Min,Close,Auto,Morning,Noon,Dusk,Night,Pause,Full,Fps,Quiet,ShowPoem,Sound,Volume,Apply,Hide,Quit,FirstCard,LastCard=FirstCard+PaintingCount-1 };
 struct Box {
     int x,y,w,h;
     bool hit(int a,int b) const{return a>=x&&a<x+w&&b>=y&&b<y+h;}
@@ -16,12 +16,18 @@ constexpr Box zone[]={
     {0,0,0,0},{1004,13,40,40},{1052,13,40,40},{802,92,269,49},
     {800,159,280,77},{800,246,280,77},{800,333,280,77},{800,420,280,77},
     {668,519,43,42},{724,519,44,42},{87,763,112,42},{236,763,197,42},
-    {863,760,217,47},{695,760,147,47}
+    {490,515,164,38},{333,15,92,42},{609,15,171,42},{863,760,217,47},{695,760,147,47}
 };
+constexpr int volumeLeft=624,volumeRight=722;
 struct State {
     int mode=-1, rate=2, painting=Autumn;
     float minute=700;
     bool active=false,paused=false,quiet=true,sleeping=false;
+    bool musicEnabled=true,previewSilent=false,audioUnavailable=false;
+    int volume=30;
+    bool musicOn()const{return musicEnabled&&!previewSilent;}
+    std::array<bool,PaintingCount> showPoem{};
+    bool inscribed()const{return showPoem[painting];}
     Button hover=None,pressed=None;
     int current()const{return mode<0?segment(minute):mode;}
 };
@@ -93,6 +99,34 @@ struct Panel {
         auto bg=on?(over?Color(52,106,92):Color(39,89,79)):(over?Color(162,174,166):Color(186,195,186));
         rect(g,{x,y,42,24},bg,12);circle(g,x+(on?30:12),y+12,9,Color::White);
     }
+    void musicBar(Graphics& g,const State& st){
+        const Color pine(32,85,73);
+        const bool on=st.musicOn(),warn=st.audioUnavailable&&on;
+        const Color c=warn?vermilion:on?pine:muted;
+        rect(g,{333,15,447,42},Color(240,242,234),20,line);
+        if(st.hover==Sound||st.pressed==Sound)rect(g,{337,18,84,36},Color(222,232,222),17);
+        const int x=360,y=36;
+        Point horn[]={{x-11,y-4},{x-6,y-4},{x,y-9},{x,y+9},{x-6,y+4},{x-11,y+4}};
+        SolidBrush speaker(c);g.FillPolygon(&speaker,horn,6);
+        if(on&&!warn){
+            Pen sound(c,1.65f);
+            g.DrawArc(&sound,x-5,y-5,10,10,-52,104);g.DrawArc(&sound,x-9,y-9,18,18,-49,98);
+        }else{
+            rule(g,x+4,y-3,x+10,y+3,c,1.6f);rule(g,x+4,y+3,x+10,y-3,c,1.6f);
+        }
+        text(g,on?L"配乐":L"静音",{377,15,44,42},15,c,true);
+        rule(g,424,26,424,46,Color(205,214,204));
+        const auto& track=songs[st.painting];
+        text(g,track.title,{438,14,80,43},17,ink,true,serif);
+        text(g,warn?L"音频不可用":track.timbre,{519,15,95,42},14,warn?vermilion:muted);
+        const int v=on?st.volume:0;
+        const int knob=volumeLeft+int(std::lround((volumeRight-volumeLeft)*v*.01f));
+        rule(g,volumeLeft,y,volumeRight,y,Color(197,208,197),4);
+        if(v>0)rule(g,volumeLeft,y,knob,y,c,4);
+        circle(g,knob,y,st.hover==Volume||st.pressed==Volume?8:6,c);
+        circle(g,knob,y,2,Color::White);
+        text(g,std::to_wstring(v)+L"%",{730,15,44,42},14,c,false,digit,StringAlignmentCenter);
+    }
     void paint(Graphics& g,const State& st,float scale,Bitmap *still=nullptr){
         g.Clear(paper);g.SetSmoothingMode(SmoothingModeAntiAlias);g.SetPixelOffsetMode(PixelOffsetModeHighQuality);
         g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
@@ -104,6 +138,7 @@ struct Panel {
         text(g,L"墨 时",{81,11,91,51},27,ink,true,serif);
         rule(g,167,26,167,47,line);
         text(g,L"诗画七景",{184,17,129,39},16,muted);
+        musicBar(g,st);
         wchar_t clock[24];swprintf(clock,24,L"%02d:%02d",int(st.minute)/60,int(st.minute)%60);
         text(g,L"本地时间",{836,17,78,36},14,muted);
         text(g,clock,{911,15,68,38},18,ink,true,digit);
@@ -131,11 +166,20 @@ struct Panel {
             Pen pen(current?focus:Color(172,186,175),1.4f);g.DrawEllipse(&pen,x-8,y-8,16,16);
             if(current)circle(g,x,y,5,focus);
         }
-        // The inscription remains in the control panel, never on the desktop.
         const auto& poem=poems[st.painting];
         text(g,poem.title,{29,508,288,49},28,ink,true,serif);
-        text(g,poem.poet,{53+int(wcslen(poem.title))*30,517,175,31},15,muted);
+        text(g,poem.credit(),{53+int(wcslen(poem.title))*30,517,175,31},15,muted);
         text(g,poem.verse,{31,550,730,34},st.painting==Autumn?16:18,muted,false,serif);
+        const Box check=zone[ShowPoem];
+        if(over(ShowPoem))rect(g,check,fade);
+        const int x=check.x+19,y=check.cy();
+        const Color pine(32,82,74);
+        rect(g,{x-9,y-9,18,18},st.inscribed()?pine:paper,4,st.inscribed()||over(ShowPoem)?pine:muted);
+        if(st.inscribed()){
+            rule(g,x-5,y,x-1,y+4,Color::White,2);
+            rule(g,x-1,y+4,x+5,y-4,Color::White,2);
+        }
+        text(g,L"显示诗句与作者",{x+16,check.y,138,check.h},16,st.inscribed()?pine:ink);
         for(auto id:{Pause,Full}){
             Box z=zone[id];rect(g,z,over(id)?fade:paper,10,line);
             int x=z.cx(),y=z.cy();
@@ -168,7 +212,6 @@ struct Panel {
         for(int i=0;i<PaintingCount;i++){
             Box z=cardBox(i);
             bool on=st.painting==i;
-            Color pine(32,82,74);
             if(on||over(FirstCard+i))
                 rect(g,{z.x-4,z.y-4,z.w+8,z.h+6},on?pine:fade,10);
             image(g,*cover[i],{z.x,z.y,z.w,76},7);

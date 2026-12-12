@@ -1,10 +1,12 @@
 #pragma once
 #include "desktop.hpp"
 #include "panel.hpp"
+#include "music.hpp"
+#include <shlobj.h>
 #include <windowsx.h>
 #include <limits>
 constexpr UINT trayEvent=WM_APP+10, showPanel=WM_APP+11;
-const wchar_t mainClass[]=L"MoShi_Seven_Panel_1";
+const wchar_t mainClass[]=L"MoShi_Seven_Panel_15";
 const wchar_t fullClass[]=L"MoShi_Seven_Preview_1";
 const wchar_t title[]=L"墨时 · 诗画七景";
 double seconds(){
@@ -19,6 +21,9 @@ struct App {
     Renderer& r;
     Desktop wall;
     Panel panel;State s;
+    MusicPlayer music;
+    bool musicSaveWarned=false;
+    wstring settingsDir;
     HWND window=nullptr,canvas=nullptr,cinema=nullptr;
     Target preview,wide;
     HINSTANCE instance=GetModuleHandle(nullptr);
@@ -39,6 +44,58 @@ struct App {
     void select(int choice){
         double t=seconds();before=light(t);s.mode=choice;fadeStart=s.paused?t-2:t;
         invalidate();
+    }
+    // Key by resource number so reordering the cards keeps each painting's choice.
+    void loadSettings(const wstring& dir){
+        settingsDir=dir;
+        auto file=dir+L"\\Seven.ini";
+        s.musicEnabled=GetPrivateProfileIntW(L"Music",L"Enabled",1,file.c_str())!=0;
+        auto vol=GetPrivateProfileIntW(L"Music",L"Volume",30,file.c_str());
+        s.volume=(vol>=1&&vol<=100)?int(vol):30;
+        for(int i=0;i<PaintingCount;i++)
+            s.showPoem[i]=GetPrivateProfileIntW(L"ShowPoem",std::to_wstring(poems[i].resource).c_str(),0,file.c_str())==1;
+    }
+    void saveMusic(){
+        if(settingsDir.empty()||musicSaveWarned)return;
+        CreateDirectoryW(settingsDir.c_str(),nullptr);
+        auto file=settingsDir+L"\\Seven.ini";
+        if(!WritePrivateProfileStringW(L"Music",L"Enabled",s.musicEnabled?L"1":L"0",file.c_str())||
+           !WritePrivateProfileStringW(L"Music",L"Volume",std::to_wstring(s.volume).c_str(),file.c_str())){
+            musicSaveWarned=true;
+            MessageBoxW(window,L"无法保存配乐设置，本次运行中仍可使用。",title,MB_ICONWARNING|MB_OK);
+        }
+    }
+    void toggleMusic(){
+        s.musicEnabled=!s.musicOn();s.previewSilent=false;
+        saveMusic();invalidate();
+    }
+    void adjustVolume(int v){
+        v=std::clamp(v,0,100);
+        if(v>0)s.volume=v;
+        s.musicEnabled=v>0;s.previewSilent=false;
+        invalidate();
+    }
+    void dragVolume(LPARAM l){
+        float x=GET_X_LPARAM(l)/dpi;
+        adjustVolume(int(std::lround(100*(x-volumeLeft)/(volumeRight-volumeLeft))));
+    }
+    void syncAudio(double time){
+        const bool visible=cinema||(IsWindowVisible(window)&&!IsIconic(window));
+        const bool present=s.active?wall.on():visible;
+        const bool play=present&&!shutting&&!locked&&!s.sleeping&&!s.paused&&s.musicOn();
+        const bool failed=!music.follow(s.painting,play,s.volume,time);
+        if(failed!=s.audioUnavailable){s.audioUnavailable=failed;invalidate();}
+    }
+    void togglePoem(){
+        bool& on=s.showPoem[s.painting];
+        on=!on;
+        if(settingsDir.empty())return;
+        CreateDirectoryW(settingsDir.c_str(),nullptr);
+        auto key=std::to_wstring(poems[s.painting].resource);
+        if(!WritePrivateProfileStringW(L"ShowPoem",key.c_str(),on?L"1":L"0",(settingsDir+L"\\Seven.ini").c_str())){
+            settingsDir.clear();
+            MessageBoxW(window,L"无法保存诗句设置，本次运行中仍可使用。",title,MB_ICONWARNING|MB_OK);
+        }
     }
     void changePainting(int id){
         if(id==s.painting)return;
@@ -79,17 +136,18 @@ struct App {
     }
     void attach(){
         if(!s.active&&legacyPlaying()){
-            MessageBoxW(window,L"《秋思》旧版正在播放。请先在旧版托盘中停止桌面播放，再应用七景版。\n两版可同时预览。",title,MB_ICONINFORMATION|MB_OK);
+            MessageBoxW(window,L"旧版墨时正在播放。请先在旧版托盘中停止桌面播放，再应用音乐版。\n两版可同时预览。",title,MB_ICONINFORMATION|MB_OK);
             return;
         }
         wall.start(r);
         if(!wall.healthy()){wall.stop();throw std::runtime_error("Invalid desktop order");}
-        wall.draw(r,light(seconds()),clock);
+        wall.draw(r,light(seconds()),clock,s.inscribed());
         DwmFlush();
         if(!wall.healthy()){wall.stop();throw std::runtime_error("Wallpaper layer was covered during setup");}
-        s.active=true;notify(true);retry=0;invalidate();
+        s.active=true;s.previewSilent=false;notify(true);retry=0;invalidate();
     }
     void detach(){
+        if(s.active||shutting){s.previewSilent=true;music.close();}
         s.active=false;wall.stop();notify(false);
         retry=0;refresh=false;invalidate();
     }
@@ -120,6 +178,9 @@ struct App {
         HMENU menu=CreatePopupMenu();
         AppendMenuW(menu,MF_STRING,1,L"打开墨时");SetMenuDefaultItem(menu,1,FALSE);
         AppendMenuW(menu,MF_STRING,2,s.paused?L"继续播放":L"暂停动态");
+        AppendMenuW(menu,MF_STRING|(s.inscribed()?MF_CHECKED:0),9,L"显示诗句与作者");
+        wstring nowPlaying=wstring(L"画境配乐 · ")+songs[s.painting].title;
+        AppendMenuW(menu,MF_STRING|(s.musicOn()?MF_CHECKED:0),10,nowPlaying.c_str());
         AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
         AppendMenuW(menu,MF_STRING|(s.mode<0?MF_CHECKED:0),3,L"随本地时间切换");
         for(int i=0;i<4;i++)AppendMenuW(menu,MF_STRING|(s.mode==i?MF_CHECKED:0),4+i,names[i]);
@@ -130,6 +191,8 @@ struct App {
         DestroyMenu(menu);PostMessageW(window,WM_NULL,0,0);
         if(pick==1)displayPanel();
         if(pick==2)act(Pause);
+        if(pick==9)act(ShowPoem);
+        if(pick==10)act(Sound);
         if(pick>=3&&pick<=7)select(pick-4);
         if(pick==8)quit();
     }
@@ -150,6 +213,8 @@ struct App {
             else if(id==Full){if(cinema)closeFull();else showFull();}
             else if(id==Fps)chooseRate();
             else if(id==Quiet){s.quiet=!s.quiet;lastCheck=-1;}
+            else if(id==ShowPoem)togglePoem();
+            else if(id==Sound)toggleMusic();
             else if(id==Apply){if(s.active)detach();else attach();}
             else if(id==Quit)quit();
         }catch(const std::exception& ex){
@@ -190,6 +255,12 @@ struct App {
     void key(WPARAM w){
         if(w==VK_ESCAPE){if(cinema)closeFull();else act(Close);}
         else if(w==VK_SPACE)act(Pause);
+        else if(w=='P')act(ShowPoem);
+        else if(w=='M')act(Sound);
+        else if(w==VK_OEM_PLUS||w==VK_ADD||w==VK_OEM_MINUS||w==VK_SUBTRACT){
+            int step=(w==VK_OEM_PLUS||w==VK_ADD)?5:-5;
+            adjustVolume((s.musicOn()?s.volume:0)+step);saveMusic();
+        }
         else if(w=='F'||w==VK_F11)act(Full);
         else if(w=='0'||w=='A')select(-1);
         else if(w>='1'&&w<='4')select(int(w-'1'));
@@ -220,6 +291,7 @@ struct App {
         case WM_PAINT:drawPanel();return 0;
         case WM_SETCURSOR:if(LOWORD(l)==HTCLIENT){SetCursor(LoadCursor(nullptr,s.hover!=None?IDC_HAND:IDC_ARROW));return TRUE;}break;
         case WM_MOUSEMOVE:{
+            if(s.pressed==Volume&&GetCapture()==h){dragVolume(l);return 0;}
             TRACKMOUSEEVENT tr={sizeof(tr),TME_LEAVE,h,0};TrackMouseEvent(&tr);hover(hit(l));return 0;
         }
         case WM_MOUSELEAVE:s.hover=None;invalidate();return 0;
@@ -227,16 +299,22 @@ struct App {
             Button button=hit(l);
             if(button==None&&GET_Y_LPARAM(l)<pix(68)){
                 ReleaseCapture();SendMessageW(h,WM_NCLBUTTONDOWN,HTCAPTION,0);
-            }else if(button!=None){s.pressed=button;SetCapture(h);}
+            }else if(button!=None){
+                s.pressed=button;SetCapture(h);
+                if(button==Volume)dragVolume(l);
+            }
             return 0;
         }
         case WM_LBUTTONUP:{
             Button prev=s.pressed;s.pressed=None;
             if(GetCapture()==h)ReleaseCapture();
-            if(prev!=None&&hit(l)==prev)act(prev);
+            if(prev==Volume){dragVolume(l);saveMusic();}
+            else if(prev!=None&&hit(l)==prev)act(prev);
             return 0;
         }
-        case WM_CAPTURECHANGED:s.pressed=None;return 0;
+        case WM_CAPTURECHANGED:
+            if(s.pressed==Volume)saveMusic();
+            s.pressed=None;return 0;
         case WM_LBUTTONDBLCLK:
             if(previewArea.hit(int(GET_X_LPARAM(l)/dpi),int(GET_Y_LPARAM(l)/dpi)))act(Full);
             return 0;
@@ -248,8 +326,8 @@ struct App {
             return 0;
         }
         case WM_WTSSESSION_CHANGE:
-            if(w==WTS_SESSION_LOCK)locked=true;
-            if(w==WTS_SESSION_UNLOCK){locked=false;dirty=true;}
+            if(w==WTS_SESSION_LOCK){locked=true;lastCheck=-1;syncAudio(seconds());}
+            if(w==WTS_SESSION_UNLOCK){locked=false;lastCheck=-1;dirty=true;}
             return 0;
         case WM_POWERBROADCAST:
             if(w==PBT_APMRESUMEAUTOMATIC||w==PBT_APMRESUMESUSPEND){dirty=true;lastCheck=-1;}
@@ -329,17 +407,18 @@ struct App {
         if(!still)clock+=delta;
         if(!locked&&show&&(!still||dirty)){
             auto f=light(time);
-            if(cinema)r.draw(wide,f,clock);
-            else{
-                if(visible)r.draw(preview,f,clock);
-                if(s.active&&wall.on()&&(!s.sleeping||dirty))wall.draw(r,f,clock);
-            }
+            if(cinema)r.draw(wide,f,clock,s.inscribed());
+            else if(visible)r.draw(preview,f,clock,s.inscribed());
+            if(s.active&&wall.on()&&(!cinema||dirty))wall.draw(r,f,clock,s.inscribed());
             dirty=false;
         }
         next=still?time+.25:std::max(time+.001,std::min(time,next)+1./fps);
         if(next<time+.002)next=time+1./fps;
     }
     int run(bool start){
+        wchar_t base[MAX_PATH];
+        if(SUCCEEDED(SHGetFolderPathW(nullptr,CSIDL_LOCAL_APPDATA,nullptr,0,base)))
+            loadSettings(wstring(base)+L"\\MoShi");
         init();
         if(start)act(Apply);
         if(!s.active||!tray)displayPanel();
@@ -352,7 +431,8 @@ struct App {
             if(shutting)break;
             double t=seconds();
             if(t>=next||dirty)tick(t);
-            DWORD sleep=(DWORD)std::clamp(ceil((next-seconds())*1000),1.,250.);
+            syncAudio(seconds());
+            DWORD sleep=(DWORD)std::clamp(ceil((next-seconds())*1000),1.,music.fading()?16.:250.);
             MsgWaitForMultipleObjectsEx(0,nullptr,sleep,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
         }
         return 0;

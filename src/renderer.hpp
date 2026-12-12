@@ -9,6 +9,7 @@
 #include <string>
 #include "scene.hpp"
 #include "regions.hpp"
+#include "inscription.hpp"
 using Microsoft::WRL::ComPtr;
 using namespace Gdiplus;
 using std::wstring;
@@ -50,9 +51,10 @@ struct Target {
     ComPtr<ID3D11Texture2D> surface,readable,ms;
     ComPtr<ID3D11RenderTargetView> rtv;
     ComPtr<IDXGISwapChain> swap;
-    ComPtr<ID3D11ShaderResourceView> nativePaper;
+    ComPtr<ID3D11ShaderResourceView> nativePaper,inscription;
+    D3D11_VIEWPORT inscriptionArea{};
     int fitted=-1;
-    void reset(){fitted=-1;nativePaper.Reset();rtv.Reset();ms.Reset();surface.Reset();readable.Reset();swap.Reset();w=h=0;}
+    void reset(){fitted=-1;nativePaper.Reset();inscription.Reset();rtv.Reset();ms.Reset();surface.Reset();readable.Reset();swap.Reset();w=h=0;}
 };
 struct Renderer {
     bool software=false;
@@ -60,7 +62,7 @@ struct Renderer {
     ComPtr<ID3D11DeviceContext> ctx;
     ComPtr<IDXGIFactory> factory;
     ComPtr<ID3D11VertexShader> vs,brush;
-    ComPtr<ID3D11PixelShader> ps,tint,fit,verse;
+    ComPtr<ID3D11PixelShader> ps,tint,fit,verse,lettering;
     int current=-1;
     UINT paperW=0,paperH=0;
     ComPtr<ID3D11SamplerState> clamp,repeat;
@@ -181,6 +183,8 @@ struct Renderer {
         check(dev->CreatePixelShader(p->GetBufferPointer(),p->GetBufferSize(),nullptr,&ps),"paint");
         auto pv=compile("versePaint","ps_4_0",true);
         check(dev->CreatePixelShader(pv->GetBufferPointer(),pv->GetBufferSize(),nullptr,&verse),"poem");
+        auto ink=compile("inscribe","ps_4_0");
+        check(dev->CreatePixelShader(ink->GetBufferPointer(),ink->GetBufferSize(),nullptr,&lettering),"inscription");
         check(dev->CreatePixelShader(b->GetBufferPointer(),b->GetBufferSize(),nullptr,&tint),"tint");
         auto filter=compile("fitPaper","ps_4_0");
         check(dev->CreatePixelShader(filter->GetBufferPointer(),filter->GetBufferSize(),nullptr,&fit),"resampler");
@@ -266,7 +270,7 @@ struct Renderer {
             tmp=resizePass(painting.Get(),a.w,paperH,true,dx,paperW*dx/a.w);
         if((UINT)a.h!=paperH||dy!=1.f)
             tmp=resizePass(tmp.Get(),a.w,a.h,false,dy,paperH*dy/a.h);
-        a.nativePaper=tmp;a.fitted=current;
+        a.nativePaper=tmp;a.fitted=current;a.inscription.Reset();
     }
     void create(Target& a,int width,int height,HWND wnd=nullptr){
         ctx->OMSetRenderTargets(0,nullptr,nullptr);a.reset();a.w=width;a.h=height;
@@ -296,7 +300,20 @@ struct Renderer {
         }
         check(dev->CreateRenderTargetView(a.ms?a.ms.Get():a.surface.Get(),nullptr,&a.rtv),"target");
     }
-    void draw(Target& a,Frame f,float t) {
+    void drawInscription(Target& a){
+        if(!a.inscription){
+            auto mask=makeInscription(current,a.w,a.h,a.inscriptionArea);
+            fromBmp(*mask,&a.inscription);
+        }
+        ctx->RSSetViewports(1,&a.inscriptionArea);
+        ctx->PSSetShaderResources(0,1,a.inscription.GetAddressOf());
+        ctx->IASetInputLayout(nullptr);
+        ctx->VSSetShader(vs.Get(),nullptr,0);
+        ctx->PSSetShader(lettering.Get(),nullptr,0);
+        ctx->OMSetBlendState(blend.Get(),nullptr,0xffffffff);
+        ctx->Draw(3,0);
+    }
+    void draw(Target& a,Frame f,float t,bool showPoem=false) {
         // Preview, fullscreen and each monitor can be inactive during a switch.
         if(a.fitted!=current)preparePaper(a);
         f.painting=float(current);
@@ -327,6 +344,7 @@ struct Renderer {
             ctx->OMSetBlendState(blend.Get(),nullptr,0xffffffff);
             ctx->Draw((UINT)motion.v.size(),0);
         }
+        if(showPoem)drawInscription(a);
         ID3D11ShaderResourceView* clear[3]={};
         ctx->PSSetShaderResources(0,3,clear);
         ctx->OMSetRenderTargets(0,nullptr,nullptr);
@@ -340,8 +358,8 @@ struct Renderer {
         for(int y=0;y<a.h;y++)memcpy(pixels+y*stride,(BYTE*)map.pData+y*map.RowPitch,a.w*4);
         ctx->Unmap(a.readable.Get(),0);
     }
-    unique_ptr<Bitmap> still(Target& a,Frame f,float t) {
-        draw(a,f,t);auto bmp=std::make_unique<Bitmap>(a.w,a.h,PixelFormat32bppARGB);
+    unique_ptr<Bitmap> still(Target& a,Frame f,float t,bool showPoem=false) {
+        draw(a,f,t,showPoem);auto bmp=std::make_unique<Bitmap>(a.w,a.h,PixelFormat32bppARGB);
         Rect r(0,0,a.w,a.h);BitmapData b;
         if(bmp->LockBits(&r,ImageLockModeWrite,PixelFormat32bppARGB,&b)!=Ok)throw std::runtime_error("readback");
         copy(a,(BYTE*)b.Scan0,b.Stride);

@@ -195,3 +195,18 @@ Dye brush(Mark i) {
     o.colour=i.colour; return o;
 }
 float4 tint(Dye i):SV_TARGET{return i.colour;}
+
+// A small screen-space pass after the moving scenery. Reuse the same glyph
+// coverage throughout the day, changing pigment with the light.
+float4 inscribe(Out f):SV_TARGET {
+    float2 uv=(f.uv-.5-anchor.xy)/view.yz+.5;
+    float4 mask=paper.SampleLevel(border,uv,0);
+    // Keep the letters and their edging distinct even halfway through twilight.
+    float night=step(.43,light.w);
+    float3 ivory=float3(1,.965,.855), ink=float3(.066,.103,.108);
+    float3 pigment=lerp(ink,ivory,night);
+    float3 edge=lerp(ivory,ink,night);
+    float3 seal=lerp(float3(.72,.168,.104),float3(.89,.29,.17),night);
+    float3 col=mask.r*pigment+mask.g*edge+mask.b*seal+ivory*saturate(1-mask.r-mask.g-mask.b);
+    return float4(col,mask.a);
+}

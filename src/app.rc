@@ -10,12 +10,19 @@
 23 RCDATA "art/Lotus4k.png"
 24 RCDATA "art/Wheat4k.png"
 25 RCDATA "art/Buckwheat4k.png"
+110 RCDATA "art/music/Autumn.msadpcm"
+120 RCDATA "art/music/Pass.msadpcm"
+121 RCDATA "art/music/Snow.msadpcm"
+122 RCDATA "art/music/Prairie.msadpcm"
+123 RCDATA "art/music/Lotus.msadpcm"
+124 RCDATA "art/music/Wheat.msadpcm"
+125 RCDATA "art/music/Buckwheat.msadpcm"
 #ifndef MS_RENDER_COVERS
 30 RCDATA "art/Gallery.png"
 #endif
 1 VERSIONINFO
-FILEVERSION 1,3,0,0
-PRODUCTVERSION 1,3,0,0
+FILEVERSION 1,5,0,0
+PRODUCTVERSION 1,5,0,0
 FILETYPE 1
 BEGIN
  BLOCK "StringFileInfo"
@@ -23,7 +30,8 @@ BEGIN
   BLOCK "080404b0"
   BEGIN
     VALUE "FileDescription", "墨时 · 诗画七景  动态壁纸"
-    VALUE "FileVersion", "1.3.0"
+    VALUE "FileVersion", "1.5.0"
+    VALUE "ProductVersion", "1.5.0"
     VALUE "ProductName", "墨时"
     VALUE "OriginalFilename", "MoShi.exe"
   END
