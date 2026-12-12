@@ -1,0 +1,40 @@
+# Local build outputs and distribution archives
+/build/
+*.exe
+*.o
+*.obj
+*.zip
+*.7z
+*.pdb
+/diagnostics.txt
+/samples/
+
+# Video and sound masters remain local
+*.[mM][pP]4
+*.[mM][oO][vV]
+*.[mM][kK][vV]
+*.[aA][vV][iI]
+*.[wW][eE][bB][mM]
+*.m4v
+*.wav
+*.flac
+*.aac
+*.mp3
+*.ass
+*.srt
+/宣传片/
+/4K静帧/
+
+# Local production records and machine preferences
+/TASKS.md
+/CHANGELOG.md
+/art/底画提示词.md
+/art/ASSET_REGISTER.md
+.vscode/
+.idea/
+.vs/
+*.user
+.env
+.env.*
+Thumbs.db
+Desktop.ini

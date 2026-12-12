@@ -1,0 +1,35 @@
+#pragma code_page(65001)
+1 24 "src/qiusi.manifest"
+1 ICON "art/Moshi.ico"
+10 RCDATA "art/Autumn4k.png"
+11 RCDATA "src/autumn.hlsl"
+12 RCDATA "src/poetry.hlsl"
+20 RCDATA "art/Pass4k.png"
+21 RCDATA "art/Snow4k.png"
+22 RCDATA "art/Prairie4k.png"
+23 RCDATA "art/Lotus4k.png"
+24 RCDATA "art/Wheat4k.png"
+25 RCDATA "art/Buckwheat4k.png"
+#ifndef MS_RENDER_COVERS
+30 RCDATA "art/Gallery.png"
+#endif
+1 VERSIONINFO
+FILEVERSION 1,3,0,0
+PRODUCTVERSION 1,3,0,0
+FILETYPE 1
+BEGIN
+ BLOCK "StringFileInfo"
+ BEGIN
+  BLOCK "080404b0"
+  BEGIN
+    VALUE "FileDescription", "墨时 · 诗画七景  动态壁纸"
+    VALUE "FileVersion", "1.3.0"
+    VALUE "ProductName", "墨时"
+    VALUE "OriginalFilename", "MoShi.exe"
+  END
+ END
+ BLOCK "VarFileInfo"
+ BEGIN
+  VALUE "Translation", 0x0804, 1200
+ END
+END
